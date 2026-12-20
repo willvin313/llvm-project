@@ -36,7 +36,7 @@ class ReleaseEvidenceTests(unittest.TestCase):
     def test_stages_all_llvm_and_rust_hosts_with_unique_names(self):
         assets = collect(self.root, "v1", "abc")
         self.assertEqual(len(LLVM_PLATFORMS) + 4 * len(RUST_PLATFORMS), len(assets))
-        self.assertEqual(20, len({name for _, name in assets}))
+        self.assertEqual(len(LLVM_PLATFORMS) + 4 * len(RUST_PLATFORMS), len({name for _, name in assets}))
 
     def test_rejects_wrong_revision_or_incomplete_smoke(self):
         for field, value in (("source_commit", "old"), ("source_dirty", True),
