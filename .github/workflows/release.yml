@@ -51,6 +51,9 @@ jobs:
           - target: linux-arm64
             runner: ubuntu-24.04-arm
             archive: llvm-obfuscator-${{ github.ref_name }}-linux-arm64.zip
+          - target: linux-el9-amd64
+            runner: ubuntu-24.04
+            archive: llvm-obfuscator-${{ github.ref_name }}-linux-el9-amd64.zip
 
     steps:
       - name: Checkout
@@ -61,12 +64,28 @@ jobs:
           python-version: '3.13'
 
       - name: Install build dependencies (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.target != 'linux-el9-amd64'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             cmake ninja-build g++ zip unzip python3 pkg-config openssl \
             libcurl4-openssl-dev libobjc-13-dev
+
+      - name: Build in AlmaLinux 9 container
+        if: matrix.target == 'linux-el9-amd64'
+        run: |
+          set -euo pipefail
+          docker run --rm -v "${GITHUB_WORKSPACE}:/work" -w /work almalinux:9 bash -lc '
+            set -euo pipefail
+            dnf install -y dnf-plugins-core
+            dnf config-manager --set-enabled crb
+            dnf install -y cmake ninja-build gcc-c++ zip python3 pkgconf-pkg-config openssl-devel libcurl-devel libobjc-devel
+            cmake -S llvm -B build-llvm-project -G Ninja \
+              -DLLVM_ENABLE_PROJECTS=clang \
+              -DLLVM_PARALLEL_LINK_JOBS=1 \
+              -DCMAKE_BUILD_TYPE=Release
+            cmake --build build-llvm-project --target clang opt llvm-objdump --parallel 4
+          '
 
       - name: Install build dependencies (macOS)
         if: runner.os == 'macOS'
@@ -85,7 +104,7 @@ jobs:
         run: choco install ninja -y
 
       - name: Configure (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.target != 'linux-el9-amd64'
         run: |
           set -euo pipefail
           cmake -S llvm -B build-llvm-project -G Ninja \
@@ -113,7 +132,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release
 
       - name: Build Clang and LLVM tools (Linux/macOS)
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && matrix.target != 'linux-el9-amd64'
         run: |
           set -euo pipefail
           cmake --build build-llvm-project --target clang opt llvm-objdump --parallel 4
