@@ -48,8 +48,8 @@ def saved_ir_env(base=None):
 
 def verify_emitted_ir(opt, target_dir, host, crates):
     deps = target_dir / host / "release" / "deps"
-    bitcode = sorted(deps.glob("*.rcgu.bc"))
-    assert bitcode, f"Cargo emitted no saved LLVM IR in {deps}"
+    bitcode = sorted(deps.glob("*.bc"))
+    assert bitcode, f"Cargo emitted no saved LLVM bitcode in {deps}"
     for crate in crates:
         name = crate.replace("-", "_")
         assert any(path.name.startswith((name + "-", name + "."))
