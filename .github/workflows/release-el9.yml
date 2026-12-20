@@ -1,0 +1,157 @@
+name: Release EL9
+
+# Publishes a standalone EL9 (AlmaLinux/RHEL 9) clang toolchain release,
+# independent of the all-platform Release workflow. Triggered manually
+# (workflow_dispatch) with a release tag name such as el9-v23.1.5. This lets
+# an EL9 build ship without waiting on the shared release gate (which requires
+# every platform's Rust toolchain, including Windows, to be green). The
+# release and its tag are created in CI by the Actions token.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag/name to create (e.g. el9-v23.1.5)"
+        required: true
+        default: "el9-v23.1.5"
+      prerelease:
+        description: "Mark the release as a pre-release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-el9-${{ github.event.inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build, qualify and publish EL9 clang
+    runs-on: ubuntu-24.04
+    env:
+      TARGET: linux-el9-amd64
+      TAG: ${{ github.event.inputs.release_tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Build in AlmaLinux 9 container
+        run: |
+          set -euo pipefail
+          docker run --rm -v "${GITHUB_WORKSPACE}:/work" -w /work almalinux:9 bash -lc '
+            set -euo pipefail
+            dnf install -y dnf-plugins-core
+            dnf config-manager --set-enabled crb
+            dnf install -y cmake ninja-build gcc-c++ zip python3 pkgconf-pkg-config openssl-devel libcurl-devel
+            cmake -S llvm -B build-llvm-project -G Ninja \
+              -DLLVM_ENABLE_PROJECTS=clang \
+              -DLLVM_PARALLEL_LINK_JOBS=1 \
+              -DCMAKE_BUILD_TYPE=Release
+            cmake --build build-llvm-project --target clang opt llvm-objdump --parallel 4
+          '
+          # The container writes build-llvm-project as root; later host steps
+          # run as the unprivileged runner user and must be able to write into it.
+          sudo chown -R "$(id -u):$(id -g)" build-llvm-project
+
+      - name: Package archive
+        run: |
+          set -euo pipefail
+          OUT_DIR="dist"
+          PKG_DIR="${OUT_DIR}/llvm-obfuscator-${TAG}-${TARGET}"
+
+          mkdir -p "${PKG_DIR}/bin"
+          mkdir -p "${PKG_DIR}/lib"
+
+          for tool in clang clang++ opt llvm-objdump; do
+            test -x "build-llvm-project/bin/${tool}"
+          done
+          test -d build-llvm-project/lib/clang
+
+          cp -a build-llvm-project/bin/clang* "${PKG_DIR}/bin/"
+          cp -a build-llvm-project/bin/opt* "${PKG_DIR}/bin/"
+          cp -a build-llvm-project/bin/llvm-objdump "${PKG_DIR}/bin/"
+          cp -a build-llvm-project/lib/clang "${PKG_DIR}/lib/"
+          cp README.md "${PKG_DIR}/README.md"
+
+          for tool in clang clang++ opt llvm-objdump; do
+            test -x "${PKG_DIR}/bin/${tool}"
+          done
+          (cd "${OUT_DIR}" && zip -r "llvm-obfuscator-${TAG}-${TARGET}.zip" "llvm-obfuscator-${TAG}-${TARGET}")
+
+      - name: Extract and validate archive
+        run: |
+          set -euo pipefail
+          mkdir -p dist/verify
+          unzip -q "dist/llvm-obfuscator-${TAG}-${TARGET}.zip" -d dist/verify
+          PKG_DIR="dist/verify/llvm-obfuscator-${TAG}-${TARGET}"
+          PKG_ROOT="$(cd "${PKG_DIR}" && pwd -P)"
+
+          for tool in clang clang++ opt llvm-objdump; do
+            test -x "${PKG_ROOT}/bin/${tool}"
+          done
+          test -d "${PKG_ROOT}/lib/clang"
+          RESOURCE_DIR="$("${PKG_ROOT}/bin/clang" -print-resource-dir)"
+          RESOURCE_ROOT="$(cd "${RESOURCE_DIR}" && pwd -P)"
+          case "${RESOURCE_ROOT}" in
+            "${PKG_ROOT}"/lib/clang/*) ;;
+            *) echo "Clang resource directory escaped the extracted archive: ${RESOURCE_ROOT}"; exit 1 ;;
+          esac
+
+      - name: Verify portable transforms from archive
+        run: |
+          set -euo pipefail
+          PKG_DIR="dist/verify/llvm-obfuscator-${TAG}-${TARGET}"
+          python tests/obfuscation/run_portable.py \
+            --clang "${PKG_DIR}/bin/clang" \
+            --opt "${PKG_DIR}/bin/opt" \
+            --objdump "${PKG_DIR}/bin/llvm-objdump" \
+            --work-dir build-llvm-project/portable-release-smoke
+
+      - name: Verify real HTTPS clients from archive
+        run: |
+          set -euo pipefail
+          PKG_DIR="dist/verify/llvm-obfuscator-${TAG}-${TARGET}"
+          python tests/obfuscation/test_http_programs.py \
+            --clang "${PKG_DIR}/bin/clang" \
+            --opt "${PKG_DIR}/bin/opt" \
+            --work-dir build-llvm-project/http-integration
+
+      - name: Upload emitted IR on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-el9-smoke-ir
+          path: |
+            build-llvm-project/portable-release-smoke/**/*.ll
+            build-llvm-project/http-integration/*.ll
+          if-no-files-found: ignore
+
+      - name: Create release and upload archive
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PRERELEASE: ${{ github.event.inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          ARCHIVE="dist/llvm-obfuscator-${TAG}-${TARGET}.zip"
+          test -f "${ARCHIVE}"
+
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Release $TAG already exists, uploading with --clobber."
+          else
+            CREATE_ARGS=(--repo "$GH_REPO" --title "$TAG" \
+              --target "$GITHUB_SHA" \
+              --notes "Standalone EL9 (AlmaLinux/RHEL 9) clang/opt/llvm-objdump toolchain for $TAG.")
+            if [ "${PRERELEASE}" = "true" ]; then
+              CREATE_ARGS+=(--prerelease)
+            fi
+            gh release create "$TAG" "${CREATE_ARGS[@]}"
+          fi
+
+          gh release upload "$TAG" "${ARCHIVE}" --clobber --repo "$GH_REPO"
