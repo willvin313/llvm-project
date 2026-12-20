@@ -15,8 +15,22 @@ On a miss the full bitcode/object tree is printed so CI shows exactly what the
 toolchain emitted and where.
 """
 
+import re
 import sys
 from pathlib import Path
+
+# rustc's transient working directories (created via mkdtemp) are named
+# "rustc" followed by random alphanumerics, e.g. "rustcBBz1xK". During
+# ThinLTO they briefly hold copies of crate rlibs and stray objects. They are
+# not the canonical build output, so exclude anything inside one. Real crate
+# directories use hyphens/underscores ("rust-obf-lto-app", "rust-toolchain")
+# and never match this pattern.
+_RUSTC_TMP = re.compile(r"^rustc[A-Za-z0-9]+$")
+
+
+def _in_rustc_tmp(path, search_root):
+    return any(_RUSTC_TMP.match(part)
+               for part in path.relative_to(search_root).parts)
 
 # Dump the full target layout only once per process, so a suite that builds
 # many variants does not flood the log.
@@ -61,7 +75,8 @@ def find_crate_files(search_root, deps, pattern):
     deps = Path(deps)
     hits = sorted(deps.glob(pattern))
     if not hits:
-        hits = sorted(search_root.rglob(pattern))
+        hits = sorted(p for p in search_root.rglob(pattern)
+                      if not _in_rustc_tmp(p, search_root))
         dump_layout(search_root)
         if hits:
             print(f"[saved_ir] {pattern} found outside {deps.name}/ at "
