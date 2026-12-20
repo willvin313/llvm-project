@@ -48,23 +48,28 @@ def dump_layout(search_root, *, force=False):
     print("[saved_ir] ===== end layout =====", file=sys.stderr)
 
 
-def find_rcgu_bitcode(search_root, deps):
-    """Return sorted ``*.rcgu.bc`` paths for a Cargo build.
+def find_crate_files(search_root, deps, pattern):
+    """Return sorted paths matching ``pattern`` for a Cargo build.
 
-    Looks in ``deps`` first, then falls back to a recursive search under
-    ``search_root``. Dumps the emitted-file tree to stderr on a total miss.
+    The packaged fork toolchain leaves intermediate crate artifacts (rlibs,
+    ``*.rcgu.bc``, ``*.rcgu.o`` ...) under ``<target>/<host>/release/build/<pkg>/
+    <hash>/out`` instead of the standard ``<target>/<host>/release/deps``. Look
+    in ``deps`` first and then fall back to a recursive search under
+    ``search_root``; dump the full layout once on a total miss.
     """
     search_root = Path(search_root)
     deps = Path(deps)
-    bitcode = sorted(deps.glob("*.rcgu.bc"))
-    if not bitcode:
-        bitcode = sorted(search_root.rglob("*.rcgu.bc"))
-        # The expected deps/ directory had no save-temps bitcode. Dump the full
-        # target layout once so CI shows exactly where the toolchain wrote the
-        # crate rlibs and per-CGU bitcode.
+    hits = sorted(deps.glob(pattern))
+    if not hits:
+        hits = sorted(search_root.rglob(pattern))
         dump_layout(search_root)
-        if bitcode:
-            print(f"[saved_ir] bitcode found outside {deps.name}/ at "
-                  f"{bitcode[0].parent.relative_to(search_root)} "
-                  f"({len(bitcode)} files)", file=sys.stderr)
-    return bitcode
+        if hits:
+            print(f"[saved_ir] {pattern} found outside {deps.name}/ at "
+                  f"{hits[0].parent.relative_to(search_root)} "
+                  f"({len(hits)} files)", file=sys.stderr)
+    return hits
+
+
+def find_rcgu_bitcode(search_root, deps):
+    """Return sorted ``*.rcgu.bc`` paths for a Cargo build (see find_crate_files)."""
+    return find_crate_files(search_root, deps, "*.rcgu.bc")

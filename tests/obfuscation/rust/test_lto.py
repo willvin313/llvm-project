@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from machine_code import isolated_instructions
-from saved_ir import find_rcgu_bitcode
+from saved_ir import find_crate_files, find_rcgu_bitcode
 
 
 FIXTURE = Path(__file__).with_name("lto_fixture")
@@ -265,8 +265,8 @@ def check_machine(objdump, ordinary, transformed, *, symbol="lto_chosen"):
 
 
 def private_state_name(llvm_ar, llvm_dis, ordinary, work_dir):
-    archives = list((ordinary.parent / "deps").glob(
-        "librust_obf_lto_chosen-*.rlib"))
+    archives = find_crate_files(ordinary.parent, ordinary.parent / "deps",
+                                "librust_obf_lto_chosen-*.rlib")
     assert len(archives) == 1, archives
     archive = archives[0]
     members = run([str(llvm_ar), "t", str(archive)], timeout=30).stdout
