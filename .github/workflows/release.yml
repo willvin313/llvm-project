@@ -305,6 +305,12 @@ jobs:
             --work-dir build-llvm-project/portable-release-smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Install host libcurl headers (EL9 HTTPS client tests)
+        if: matrix.target == 'linux-el9-amd64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libcurl4-openssl-dev
+
       - name: Verify real HTTPS clients from archive (Linux)
         if: runner.os == 'Linux'
         run: |
