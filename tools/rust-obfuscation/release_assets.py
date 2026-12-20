@@ -8,7 +8,8 @@ import shutil
 from verify_integrity import sha256, verify_archive_sidecar
 
 
-PLATFORMS = ("linux-amd64", "linux-arm64", "macos-arm64", "windows-amd64")
+LLVM_PLATFORMS = ("linux-amd64", "linux-el9-amd64", "linux-arm64", "macos-arm64", "windows-amd64")
+RUST_PLATFORMS = ("linux-amd64", "linux-arm64", "macos-arm64", "windows-amd64")
 
 
 def exactly_one(root, name):
@@ -20,10 +21,11 @@ def exactly_one(root, name):
 
 def collect(artifacts, tag, expected_commit):
     assets = []
-    for platform in PLATFORMS:
+    for platform in LLVM_PLATFORMS:
         clang = exactly_one(artifacts / f"archive-{platform}",
                             f"llvm-obfuscator-{tag}-{platform}.zip")
         assets.append((clang, clang.name))
+    for platform in RUST_PLATFORMS:
         root = artifacts / f"rust-obfuscation-{platform}"
         extension = "zip" if platform.startswith("windows") else "tar.gz"
         archive = exactly_one(root, f"rust-obfuscation-{platform}.{extension}")
