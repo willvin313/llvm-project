@@ -79,7 +79,7 @@ jobs:
             set -euo pipefail
             dnf install -y dnf-plugins-core
             dnf config-manager --set-enabled crb
-            dnf install -y cmake ninja-build gcc-c++ zip python3 pkgconf-pkg-config openssl-devel libcurl-devel libobjc-devel
+            dnf install -y cmake ninja-build gcc-c++ zip python3 pkgconf-pkg-config openssl-devel libcurl-devel
             cmake -S llvm -B build-llvm-project -G Ninja \
               -DLLVM_ENABLE_PROJECTS=clang \
               -DLLVM_PARALLEL_LINK_JOBS=1 \
