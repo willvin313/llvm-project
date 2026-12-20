@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from release_assets import collect, PLATFORMS
+from release_assets import collect, LLVM_PLATFORMS, RUST_PLATFORMS
 from verify_integrity import sha256
 
 
@@ -13,10 +13,11 @@ class ReleaseEvidenceTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.smokes = []
-        for platform in PLATFORMS:
+        for platform in LLVM_PLATFORMS:
             clang = self.root / f"archive-{platform}"
             clang.mkdir()
             (clang / f"llvm-obfuscator-v1-{platform}.zip").write_bytes(b"clang")
+        for platform in RUST_PLATFORMS:
             rust = self.root / f"rust-obfuscation-{platform}"
             rust.mkdir()
             ext = "zip" if platform.startswith("windows") else "tar.gz"
@@ -32,10 +33,10 @@ class ReleaseEvidenceTests(unittest.TestCase):
             (rust / "benchmark-report.json").write_text("{}")
             self.smokes.append(smoke)
 
-    def test_stages_all_four_hosts_and_unique_evidence_names(self):
+    def test_stages_all_llvm_and_rust_hosts_with_unique_names(self):
         assets = collect(self.root, "v1", "abc")
-        self.assertEqual(20, len(assets))
-        self.assertEqual(20, len({name for _, name in assets}))
+        self.assertEqual(len(LLVM_PLATFORMS) + 4 * len(RUST_PLATFORMS), len(assets))
+        self.assertEqual(len(LLVM_PLATFORMS) + 4 * len(RUST_PLATFORMS), len({name for _, name in assets}))
 
     def test_rejects_wrong_revision_or_incomplete_smoke(self):
         for field, value in (("source_commit", "old"), ("source_dirty", True),
