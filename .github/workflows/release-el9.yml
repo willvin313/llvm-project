@@ -113,6 +113,11 @@ jobs:
             --objdump "${PKG_DIR}/bin/llvm-objdump" \
             --work-dir build-llvm-project/portable-release-smoke
 
+      - name: Install host libcurl headers for HTTPS client tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libcurl4-openssl-dev
+
       - name: Verify real HTTPS clients from archive
         run: |
           set -euo pipefail
