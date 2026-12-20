@@ -46,10 +46,31 @@ def saved_ir_env(base=None):
     return env
 
 
+def _diagnose_missing_bitcode(target_dir, deps):
+    lines = [f"Cargo emitted no saved LLVM bitcode in {deps}"]
+    lines.append("--- recursive listing of CARGO_TARGET_DIR ---")
+    if target_dir.is_dir():
+        for path in sorted(target_dir.rglob("*")):
+            if path.is_file():
+                lines.append(str(path.relative_to(target_dir)))
+    else:
+        lines.append(f"(target dir does not exist: {target_dir})")
+    lines.append("--- rustflags-related environment ---")
+    for key in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_TARGET_DIR",
+                "RUSTC", "CARGO_HOME", "CARGO_BUILD_RUSTFLAGS"):
+        lines.append(f"{key}={os.environ.get(key)!r}")
+    return "\n".join(lines)
+
+
 def verify_emitted_ir(opt, target_dir, host, crates):
     deps = target_dir / host / "release" / "deps"
-    bitcode = sorted(deps.glob("*.rcgu.bc"))
-    assert bitcode, f"Cargo emitted no saved LLVM IR in {deps}"
+    # Accept every saved-temps bitcode variant rustc writes (``.rcgu.bc``,
+    # ``.rcgu.no-opt.bc``, ``.rcgu.thin-lto-*.bc``), and fall back to a
+    # recursive search so a relocated deps directory is still found.
+    bitcode = sorted(deps.glob("*.bc"))
+    if not bitcode:
+        bitcode = sorted(target_dir.rglob("*.bc"))
+    assert bitcode, _diagnose_missing_bitcode(target_dir, deps)
     for crate in crates:
         name = crate.replace("-", "_")
         assert any(path.name.startswith((name + "-", name + "."))
