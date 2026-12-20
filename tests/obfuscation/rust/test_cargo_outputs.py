@@ -21,6 +21,7 @@ import uuid
 from pathlib import Path
 
 from machine_code import isolated_instructions
+from saved_ir import find_rcgu_bitcode
 
 
 FIXTURE = Path(__file__).with_name("cargo_outputs_fixture")
@@ -153,7 +154,7 @@ def saved_bin_objects(target_dir, host):
     # rustc uses the same crate/CGU stem for saved bitcode and native objects.
     # The stem can use either a dot or a hyphen after the crate name, so take
     # it from the bitcode already verified for this exact Cargo build.
-    bitcode = sorted(path for path in deps.glob("*.rcgu.bc")
+    bitcode = sorted(path for path in find_rcgu_bitcode(target_dir, deps)
                      if path.name.startswith(("obf_output_bin-", "obf_output_bin.")))
     assert bitcode, f"saved bin bitcode missing from {deps}"
     objects = sorted(path for bc in bitcode
@@ -181,7 +182,7 @@ def saved_object_instructions(objdump, objects, symbol):
 
 def verify_emitted_ir(opt, target_dir, host):
     deps = target_dir / host / "release" / "deps"
-    bitcode = sorted(deps.glob("*.rcgu.bc"))
+    bitcode = find_rcgu_bitcode(target_dir, deps)
     assert bitcode, f"Cargo emitted no saved LLVM IR in {deps}"
     for name in OUTPUTS:
         crate = name.replace("-", "_")

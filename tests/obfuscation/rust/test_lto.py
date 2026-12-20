@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from machine_code import isolated_instructions
+from saved_ir import find_rcgu_bitcode
 
 
 FIXTURE = Path(__file__).with_name("lto_fixture")
@@ -88,7 +89,7 @@ def saved_ir_env(base=None, *, bcf_prob=None):
 def verify_emitted_ir(opt, target_dir, host, *, selected_crate,
                       require_local_thin=False):
     deps = target_dir / host / "release" / "deps"
-    bitcode = sorted(deps.glob("*.rcgu.bc"))
+    bitcode = find_rcgu_bitcode(target_dir, deps)
     assert bitcode, f"Cargo emitted no saved LLVM IR in {deps}"
     selected_bitcode = [path for path in bitcode
                         if path.name.startswith(selected_crate + "-")]
